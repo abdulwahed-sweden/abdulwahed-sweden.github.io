@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production Integrity — Abdulwahed Mansour</title>
+<meta name="description" content="I repair backend systems where data, permissions, history, or state can no longer be trusted. Fixed-price diagnosis, five working days.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔍</text></svg>">
+<style>
+  :root{
+    --bg:#fbfbfa; --fg:#16181d; --muted:#5b6270; --rule:#e2e3e6;
+    --code-bg:#f2f3f5; --accent:#8a3d12; --card:#ffffff;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#121417; --fg:#e8e9ec; --muted:#a0a6b2; --rule:#292d34;
+      --code-bg:#1b1e23; --accent:#e8955a; --card:#171a1e;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font:17px/1.62 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    padding:0 20px;
+  }
+  main{max-width:730px; margin:0 auto; padding:64px 0 96px}
+  h1{font-size:1.95rem; line-height:1.25; letter-spacing:-.02em; margin:0 0 18px; font-weight:640}
+  h2{font-size:1.18rem; letter-spacing:-.01em; margin:56px 0 14px; font-weight:640}
+  h3{font-size:1rem; margin:0 0 8px; font-weight:640}
+  p{margin:0 0 16px}
+  .lede{color:var(--muted); font-size:1.03rem; margin-bottom:8px}
+  hr{border:0; border-top:1px solid var(--rule); margin:56px 0}
+  a{color:var(--accent); text-decoration-thickness:1px; text-underline-offset:2px}
+  a:focus-visible,button:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
+  ul,ol{margin:0 0 16px; padding-left:22px}
+  li{margin:0 0 7px}
+  .check{
+    border:1px solid var(--rule); border-radius:9px; background:var(--card);
+    padding:18px 18px 6px; margin:0 0 18px;
+  }
+  .check p:last-of-type{margin-bottom:14px}
+  .muted{color:var(--muted)}
+  .small{font-size:.925rem}
+  pre{
+    background:var(--code-bg); border-radius:7px; padding:13px 14px; margin:0 0 12px;
+    overflow-x:auto; font-size:.86rem; line-height:1.5;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.9em}
+  p code{background:var(--code-bg); padding:1px 5px; border-radius:4px}
+  .copy{
+    font:inherit; font-size:.82rem; color:var(--muted); background:none;
+    border:1px solid var(--rule); border-radius:6px; padding:3px 9px; cursor:pointer;
+  }
+  .copy:hover{color:var(--fg)}
+  .row{display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:14px}
+  .price{border:1px solid var(--rule); border-left:3px solid var(--accent); border-radius:8px; padding:18px 20px; background:var(--card)}
+  footer{margin-top:64px; padding-top:22px; border-top:1px solid var(--rule); color:var(--muted); font-size:.95rem}
+  @media (max-width:560px){ main{padding:40px 0 64px} h1{font-size:1.6rem} }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>I repair backend systems where data, permissions, history, or state can no longer be trusted.</h1>
+  <p class="lede">Charged twice. One customer saw another customer's data. The migration finished and the numbers are wrong. Two current versions of the same record. Nobody can prove what it said last month.</p>
+  <p class="small muted">Fixed price, five working days, and a test that proves the failure is closed.</p>
+
+  <hr>
+
+  <h2>Check your own system first</h2>
+  <p>Each of these runs in about a minute. Run them on a <strong>read replica, staging database, or a safe copy</strong> — never the production primary. Each one links to a working reproduction of the failure and its repair.</p>
+
+  <div class="check">
+    <h3>Does a retry charge twice?</h3>
+    <pre><code>SELECT order_id, count(*) FROM refunds
+WHERE status = 'issued' GROUP BY 1 HAVING count(*) &gt; 1;</code></pre>
+    <div class="row"><button class="copy" type="button">Copy</button>
+    <span class="small muted">Rows here mean the handler checks before it writes.</span></div>
+    <p class="small">Two requests overlapping by a few hundred milliseconds both pass that check and both write. Tested one at a time it is correct, which is why it survives review. → <a href="https://github.com/abdulwahed-sweden/double-write-demo">reproduction and repair</a></p>
+  </div>
+
+  <div class="check">
+    <h3>Can someone read a table they are blocked from?</h3>
+    <p class="small">Count the places in your code that query your most sensitive table. Then count how many of them consult your permission model. In most systems those two numbers differ.</p>
+    <p class="small">The list page check is almost always right. The leaks are the second paths to the same table — search, autocomplete, exports, and the names printed in a list they <em>are</em> allowed to open. → <a href="https://github.com/abdulwahed-sweden/permission-leak-demo">three such leaks, reproduced and repaired</a></p>
+  </div>
+
+  <div class="check">
+    <h3>Can a posted record be rewritten?</h3>
+    <pre><code>SELECT has_table_privilege('your_app_role','public.your_ledger','UPDATE') AS app_can_update,
+       has_table_privilege('your_app_role','public.your_ledger','DELETE') AS app_can_delete,
+       pg_get_userbyid(relowner)                   AS table_owner,
+       'your_app_role' = pg_get_userbyid(relowner) AS app_is_owner
+FROM pg_class WHERE oid = 'public.your_ledger'::regclass;</code></pre>
+    <div class="row"><button class="copy" type="button">Copy</button>
+    <span class="small muted">Name the role explicitly — <code>current_user</code> answers about whoever runs it.</span></div>
+    <p class="small">If either is true, nothing below your application stops a posted record being rewritten. If <code>app_is_owner</code> is true, the grants do not apply at all. → <a href="https://github.com/abdulwahed-sweden/append-only-demo">the failure, the repair, and the owner trap</a></p>
+  </div>
+
+  <div class="check">
+    <h3>Does one record have two current versions?</h3>
+    <pre><code>SELECT doc_id, count(*) FROM revisions r
+WHERE version = (SELECT max(version) FROM revisions WHERE doc_id = r.doc_id)
+GROUP BY doc_id HAVING count(*) &gt; 1;</code></pre>
+    <div class="row"><button class="copy" type="button">Copy</button>
+    <span class="small muted">Any rows are records with two current versions.</span></div>
+    <p class="small">Two people edit in the same second, both read version 1, both write version 2. Your screen shows one of them, consistently enough that nobody notices the other. → <a href="https://github.com/abdulwahed-sweden/forked-history-demo">reproduction and repair</a></p>
+  </div>
+
+  <div class="check">
+    <h3>Do last year's numbers still match what you filed?</h3>
+    <p class="small">Re-run a report for a closed period and compare it to the figure you filed. If it moved, your report is reading today's rates, prices or categories against last year's records — and nothing failed, no migration ran.</p>
+    <p class="small">The worse version comes next: someone fixes it by copying today's values onto the old records, and the wrong number becomes permanent. → <a href="https://github.com/abdulwahed-sweden/broken-backfill-demo">both migrations, and the check that tells them apart</a></p>
+  </div>
+
+  <hr>
+
+  <h2>What you get</h2>
+  <ol>
+    <li><strong>Reproduction</strong> — the failure, on demand, not a theory.</li>
+    <li><strong>Root cause</strong> — the exact rule or boundary that is broken, pointed at in your code.</li>
+    <li><strong>Risk</strong> — what can happen if it stays, in business terms.</li>
+    <li><strong>Repair</strong> — the smallest correct change. No rewrite, no redesign.</li>
+    <li><strong>Proof</strong> — a test that fails on the old code and passes on the new one.</li>
+    <li><strong>Report</strong> — what was broken, why, what changed, how it was verified, what risk is left.</li>
+  </ol>
+
+  <h2>Price</h2>
+  <div class="price">
+    <p><strong>Diagnosis — $2,000 fixed. Five working days.</strong></p>
+    <p class="small">If I cannot reproduce the failure in those five days, I tell you on day five, hand over what I ruled out and what to instrument next, and stop. You keep the report and pay nothing further.</p>
+    <p class="small" style="margin-bottom:0">The repair is quoted after the diagnosis, never before, at a fixed price for the one problem the diagnosis identified. The $2,000 comes off it.</p>
+  </div>
+
+  <h2>What I do not need</h2>
+  <p>No production write access. No customer data. No credentials. Read access to the repository, the schema, and a description of when it last happened is enough to start.</p>
+
+  <h2>What I do not do</h2>
+  <p class="muted">Feature development. Rewrites and redesigns. Websites, storefronts and UI work. Retainers, monthly arrangements, or being available for miscellaneous tasks. Engagements without a clear ending.</p>
+
+  <footer>
+    <p><strong>Abdulwahed Mansour</strong> · Sweden, remote across the EU<br>
+    <a href="mailto:abdulwahed.sweden@gmail.com">abdulwahed.sweden@gmail.com</a> · <a href="https://github.com/abdulwahed-sweden">github.com/abdulwahed-sweden</a></p>
+    <p class="small">The five linked repositories are synthetic reproductions of general failure classes, written to be run in seconds. They are not anyone's production system and contain no client code.</p>
+  </footer>
+
+</main>
+<script>
+document.querySelectorAll('.copy').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    var pre = btn.closest('.check').querySelector('pre');
+    navigator.clipboard.writeText(pre.innerText).then(function(){
+      var t = btn.textContent; btn.textContent = 'Copied';
+      setTimeout(function(){ btn.textContent = t; }, 1400);
+    });
+  });
+});
+</script>
+</body>
+</html>
